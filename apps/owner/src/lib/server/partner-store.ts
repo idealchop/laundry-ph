@@ -25,6 +25,7 @@ import type { BookingStatus, ClothesPricing } from "@/data/types";
 import { normalizeClothesTypes, REGULAR_CLOTHES_ID } from "@/lib/clothes";
 import { adminDb, isDevEnv } from "./admin";
 import { auditInTx } from "./audit";
+import { nextRiverPayment, riverPaymentView, RiverPaymentConflict, type RiverPayment, type RiverPaymentInput } from "@/lib/river-payment";
 
 const PUBLIC_BASE = process.env.PUBLIC_BASE_URL || "";
 
@@ -182,13 +183,17 @@ export interface PublicBooking {
   cancelReason: string | null;
   cancelledBy: "customer" | "shop" | null;
   order: { id: string; ref: string; ticketUrl: string } | null;
+  /** The shop's final price (from its order, after weighing). Null until then: River Mobile cannot take payment yet. */
+  totalCentavos: number | null;
+  /** Paid online through River Mobile (River Bridge, PayMongo). Null = pay at the shop. */
+  payment: ReturnType<typeof riverPaymentView>;
   externalRef: string | null;
   statusTimes: Partial<Record<BookingStatus, string>>;
   createdAt: string | null;
   updatedAt: string | null;
 }
 
-function toPublicBooking(snap: DocumentSnapshot, shopName: string, order: { id: string; ref: string; ticketId: string } | null, base: string): PublicBooking {
+function toPublicBooking(snap: DocumentSnapshot, shopName: string, order: { id: string; ref: string; ticketId: string; totalCentavos?: number | null } | null, base: string): PublicBooking {
   const d = snap.data() ?? {};
   const times: Partial<Record<BookingStatus, string>> = {};
   if (d.statusTimes && typeof d.statusTimes === "object") {
@@ -214,6 +219,8 @@ function toPublicBooking(snap: DocumentSnapshot, shopName: string, order: { id: 
     cancelReason: d.cancelReason ?? null,
     cancelledBy: d.cancelledBy === "customer" || d.cancelledBy === "shop" ? d.cancelledBy : null,
     order: order ? { id: order.id, ref: order.ref, ticketUrl: `${base}/t/${encodeURIComponent(order.ticketId)}` } : null,
+    totalCentavos: order && typeof order.totalCentavos === "number" && Number.isInteger(order.totalCentavos) && order.totalCentavos > 0 ? order.totalCentavos : null,
+    payment: riverPaymentView(d.riverPayment as RiverPayment | undefined),
     externalRef: d.externalRef ?? null,
     statusTimes: times,
     createdAt: iso(d.createdAt),
@@ -363,10 +370,10 @@ export async function createBooking(shopId: string, input: BookingInput, meta: C
 
 async function withOrder(snap: DocumentSnapshot, shopName: string, base: string): Promise<PublicBooking> {
   const d = snap.data() ?? {};
-  let order: { id: string; ref: string; ticketId: string } | null = null;
+  let order: { id: string; ref: string; ticketId: string; totalCentavos?: number | null } | null = null;
   if (typeof d.orderId === "string" && d.orderId) {
     const o = await adminDb().collection("shops").doc(String(d.shopId)).collection("orders").doc(d.orderId).get();
-    if (o.exists) order = { id: o.id, ref: String(o.data()?.ref ?? ""), ticketId: String(o.data()?.ticketId ?? "") };
+    if (o.exists) order = { id: o.id, ref: String(o.data()?.ref ?? ""), ticketId: String(o.data()?.ticketId ?? ""), totalCentavos: o.data()?.totalCentavos ?? null };
   }
   return toPublicBooking(snap, shopName, order, base);
 }
@@ -440,4 +447,43 @@ export function publicBase(req: Request): string {
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "";
   const proto = req.headers.get("x-forwarded-proto") ?? "https";
   return host ? `${proto}://${host}` : "";
+}
+
+/**
+ * River Mobile paid this booking online (or refunded it): POST /api/v1/bookings/{id}/payment.
+ * Recorded on the booking as `riverPayment` (any status; a cancelled booking can still learn it was
+ * paid and then refunded). No money moves through Laundry.ph: River is the merchant of record.
+ * Idempotent on the payment reference; Idempotency-Key replays are recorded like cancel's.
+ */
+export async function recordRiverPayment(bookingId: string, input: RiverPaymentInput, base: string, idempotency: IdempotencyWrite): Promise<{ booking: PublicBooking; duplicate: boolean }> {
+  const loc = await locate(bookingId);
+  if (!loc) throw new BookingError("not_found", "Booking not found.");
+  const db = adminDb();
+  const idemRef = db.collection("river_bridge_idempotency").doc(idempotencyDocId(idempotency.key));
+  let duplicate = false;
+  try {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(loc.bookingRef);
+      const idemSnap = await tx.get(idemRef);
+      if (!snap.exists) throw new BookingError("not_found", "Booking not found.");
+      if (idemSnap.exists) {
+        const verdict = idempotencyVerdict(readIdem(idemSnap.data()), idempotency);
+        if (verdict === "conflict") throw new BookingError("idempotency_conflict", IDEMPOTENCY_CONFLICT);
+        duplicate = true;
+        return;
+      }
+      const next = nextRiverPayment(snap.data()?.riverPayment as RiverPayment | undefined, input, new Date().toISOString());
+      duplicate = next.duplicate;
+      tx.create(idemRef, { bodySha256: idempotency.bodySha256, method: idempotency.method, path: idempotency.path, bookingId, shopId: loc.shopRef.id, createdAt: FieldValue.serverTimestamp() });
+      if (next.duplicate) return;
+      tx.update(loc.bookingRef, { riverPayment: next.payment, updatedAt: FieldValue.serverTimestamp(), updatedBy: "api" });
+      auditInTx(tx, loc.shopRef.id, "api", `booking.river_payment.${next.payment.status}`, loc.bookingRef);
+    });
+  } catch (err) {
+    if (err instanceof RiverPaymentConflict) throw new BookingError("conflict", err.message);
+    throw err;
+  }
+  const b = await getBooking(bookingId, base);
+  if (!b) throw new BookingError("not_found", "Booking not found.");
+  return { booking: b, duplicate };
 }
