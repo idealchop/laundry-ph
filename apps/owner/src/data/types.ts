@@ -178,6 +178,8 @@ export interface Order {
   /** public_tickets/{ticketId} token (unguessable). */
   ticketId: string;
   source: OrderSource;
+  channel?: string;
+  apiKeyId?: string;
   status: OrderStatus;
   customer: PersonRef & { phone?: string };
   customerId?: string | null;
@@ -282,6 +284,8 @@ export interface Booking {
   /** Short human code shown to the owner and the customer, e.g. "BK-7Q2M9X". */
   ref: string;
   source: "river-mobile";
+  channel?: string;
+  apiKeyId?: string;
   status: BookingStatus;
   /** QR bookings may leave `name` empty and send only `phone` or `email`. */
   customer: { name: string; phone: string; email?: string };

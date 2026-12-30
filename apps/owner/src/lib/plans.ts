@@ -34,7 +34,7 @@ export function hasProFeatures(tier: Tier, unlocked = ALL_FEATURES_UNLOCKED): bo
 export function walkInLimit(tier: Tier, unlocked = ALL_FEATURES_UNLOCKED): number {
   return hasProFeatures(tier, unlocked) ? Infinity : PARTNER_WALKINS_PER_DAY;
 }
-export const WALKIN_LIMIT_MESSAGE = `You've used today's ${PARTNER_WALKINS_PER_DAY} walk-ins on Partner. Upgrade to Pro · ${PAID_PER_MO} for unlimited walk-ins.`;
+export const WALKIN_LIMIT_MESSAGE = `You've used today's ${PARTNER_WALKINS_PER_DAY} of your own walk-in orders on Partner. River customers are unlimited. Upgrade to Pro · ${PAID_PER_MO} for unlimited walk-ins.`;
 /** UI name for the internal "paid" tier. */
 export const PRO_NAME = "Pro";
 
@@ -77,10 +77,10 @@ export const PLAN_OPTIONS: PlanOption[] = [
     period: "No monthly fee",
     blurb: "Where every laundry shop starts on River Mobile.",
     features: [
-      "Listed on River Mobile",
+      "Unlimited River customers",
+      "Up to 10 of your own walk-in orders per day",
       "Accept online pickup & drop-off bookings",
       "Scan customer QR tickets",
-      "Up to 10 walk-in orders a day",
     ],
     planSource: null,
   },

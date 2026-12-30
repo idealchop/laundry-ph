@@ -1,4 +1,6 @@
 "use client";
+import { RiverCustomerBadge } from "@/components/common/RiverCustomerBadge";
+import { isRiverCustomerOrigin } from "@/lib/river-customer";
 
 import { useMemo, useRef, useState } from "react";
 import { Camera, Trash2, UserRound } from "lucide-react";
@@ -278,15 +280,21 @@ export function EditMachineSheet({
                   </p>
                 ) : (
                   <ul className="flex max-h-[240px] flex-col gap-2 overflow-y-auto pr-0.5">
-                    {staffSales.map((o) => (
-                      <li key={o.id} className="flex items-center justify-between gap-3 rounded-[12px] border border-[#ECEBE8] bg-white px-3 py-2">
-                        <div className="min-w-0">
-                          <b className="block truncate text-[13.5px] font-bold text-ink">{o.customer?.name || o.ref}</b>
-                          <small className="block truncate text-[12px] font-medium text-muted">{o.serviceName}</small>
+                    {staffSales.map((o) => {
+                      const river = isRiverCustomerOrigin(o);
+                      return (
+                      <li key={o.id} data-river-app={river ? "true" : undefined} className={"flex items-center justify-between gap-3 rounded-[12px] border px-3 py-2 " + (river ? "border-slate-800 bg-slate-100" : "border-[#ECEBE8] bg-white")}>
+                        <div className="flex min-w-0 items-center gap-2">
+                          {river ? <RiverCustomerBadge size="xs" /> : null}
+                          <div className="min-w-0">
+                            <b className="block truncate text-[13.5px] font-bold text-ink">{o.customer?.name || o.ref}</b>
+                            <small className="block truncate text-[12px] font-medium text-muted">{o.serviceName}</small>
+                          </div>
                         </div>
                         <b className="flex-none text-[13.5px] font-extrabold tabular-nums text-ink">{money(o.totalCentavos)}</b>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 )}
               </>

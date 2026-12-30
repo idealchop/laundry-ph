@@ -17,6 +17,8 @@ import { bookingHref } from "../bookings/BookingCard";
 import { LocationMenu } from "../common/LocationMenu";
 import { ErrorNote } from "../ui";
 import { DayPicker } from "./DayPicker";
+import { RiverCustomerBadge } from "@/components/common/RiverCustomerBadge";
+import { isRiverCustomerOrigin, RIVER_CUSTOMER_CARD_CLASS } from "@/lib/river-customer";
 
 type Range = "today" | "week" | "month";
 const RANGES: { value: Range; label: string; days: number }[] = [
@@ -40,9 +42,14 @@ const when = (ms: number) => new Date(ms).toLocaleString("en-US", { timeZone: "A
 const BOOKING_LABEL: Record<Booking["status"], string> = { requested: "New", accepted: "Accepted", received: "Received", completed: "Completed", converted: "Order", declined: "Declined", cancelled: "Cancelled" };
 
 /** One History row (Barbers.ph): title, detail line, status line, amount and chevron. White card, no grey fill. */
-function Row({ href, title, detail, status, amount, warn }: { href: string; title: string; detail: string; status: string; amount: string; warn?: boolean }) {
+function Row({ href, title, detail, status, amount, warn, river }: { href: string; title: string; detail: string; status: string; amount: string; warn?: boolean; river?: boolean }) {
   return (
-    <Link href={href} className="flex items-center gap-3 rounded-card bg-surface px-4 py-3.5 shadow-card active:scale-[0.99]">
+    <Link
+      href={href}
+      data-river-app={river ? "true" : undefined}
+      className={cn("flex items-center gap-3 rounded-card px-4 py-3.5 active:scale-[0.99]", river ? "border " + RIVER_CUSTOMER_CARD_CLASS : "bg-surface shadow-card")}
+    >
+      {river ? <RiverCustomerBadge size="sm" /> : null}
       <span className="min-w-0 flex-1 leading-[1.35]">
         <b className="block truncate text-[15.5px]">{title}</b>
         <span className="block text-[12.5px] font-semibold text-muted">{detail}</span>
@@ -66,6 +73,7 @@ export function HistoryScreen() {
   const { orders: loaded, error, loading } = useOrders({ sinceMs: from });
   const loc = useLocationFilter();
   const past = useBookings("history");
+  const bookingById = useMemo(() => new Map(past.bookings.map((b) => [b.id, b])), [past.bookings]);
   const orders = useMemo(() => ordersBetween(loaded, from, to).filter((o) => loc.keep(o.branchId)), [loaded, from, to, loc]);
   const bookings = useMemo(
     () => past.bookings.filter((b) => {
@@ -120,8 +128,11 @@ export function HistoryScreen() {
               const o = row.order;
               const who = o.customer.name.trim() && o.customer.name.trim().toLowerCase() !== "walk-in customer" ? o.customer.name : "";
               const paid = o.paymentStatus === "paid";
+              const linked = o.bookingId ? bookingById.get(o.bookingId) : undefined;
+              const river = isRiverCustomerOrigin({ source: o.source, channel: o.channel ?? linked?.channel, apiKeyId: o.apiKeyId ?? linked?.apiKeyId });
               return (
                 <Row key={row.key} href={`/orders/view?id=${o.id}`}
+                  river={river}
                   title={[o.source === "river-mobile" ? "Online" : "Walk-in", who].filter(Boolean).join(" · ")}
                   detail={[o.detail, o.ref, when(o.createdAt)].join(" · ")}
                   status={[ORDER_STATUS_LABEL[o.status], paid ? (o.paymentMethod === "gcash" ? "GCash" : "Cash") : "Unpaid"].join(" · ")}
@@ -130,7 +141,7 @@ export function HistoryScreen() {
             }
             const b = row.booking;
             return b ? (
-              <Row key={row.key} href={bookingHref(b.id)} title={`Booking · ${b.customer.name}`}
+              <Row key={row.key} href={bookingHref(b.id)} river={isRiverCustomerOrigin(b)} title={`Booking · ${b.customer.name}`}
                 detail={[b.serviceName, b.ref, when(row.at)].join(" · ")} status={BOOKING_LABEL[b.status]} amount="" />
             ) : null;
           })}

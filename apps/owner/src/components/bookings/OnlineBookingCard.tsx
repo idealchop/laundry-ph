@@ -6,6 +6,8 @@ import Link from "next/link";
 import type { Booking, BookingMove } from "@/data";
 import { BOOKING_STATUS_LABEL, bookingCustomerLabel, bookingTitle } from "@/lib/bookings";
 import { Button } from "@/components/common/Button";
+import { RiverCustomerBadge } from "@/components/common/RiverCustomerBadge";
+import { isRiverCustomerOrigin, RIVER_CUSTOMER_CARD_CLASS } from "@/lib/river-customer";
 
 export const ONLINE_BOOKING_GRID = "grid grid-cols-1 gap-3 lg:grid-cols-3 lg:gap-4";
 
@@ -22,6 +24,7 @@ export function OnlineBookingCard({ booking, canConvert, onMove, acceptAsOrder }
   const isRequested = booking.status === "requested";
   const isPaidOnline = Boolean((booking as { riverPayment?: { status?: string } }).riverPayment?.status === "paid");
   const isPickup = booking.type === "pickup";
+  const river = isRiverCustomerOrigin(booking);
 
   async function handleAccept() {
     setBusy(true);
@@ -57,13 +60,15 @@ export function OnlineBookingCard({ booking, canConvert, onMove, acceptAsOrder }
   }
 
   return (
-    <article className="flex h-full min-w-0 flex-col justify-between rounded-[22px] border border-[#E7E5E1] bg-white p-4 text-ink shadow-[0_1px_1px_rgba(28,25,23,0.03),0_2px_4px_-1px_rgba(28,25,23,0.04),0_10px_22px_-12px_rgba(28,25,23,0.10)] transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-[#D6D3CE]">
+    <article
+      data-river-app={river ? "true" : undefined}
+      className={"flex h-full min-w-0 flex-col justify-between rounded-[22px] border p-4 text-ink transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 " + (river
+        ? RIVER_CUSTOMER_CARD_CLASS
+        : "border-[#E7E5E1] bg-white shadow-[0_1px_1px_rgba(28,25,23,0.03),0_2px_4px_-1px_rgba(28,25,23,0.04),0_10px_22px_-12px_rgba(28,25,23,0.10)] hover:border-[#D6D3CE]")}
+    >
       <div>
         {/* Tags row */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center rounded-full bg-[#F5F5F4] px-2.5 py-0.5 text-[11px] font-semibold text-[#44403C] ring-1 ring-inset ring-[#E7E5E1]">
-            River Mobile
-          </span>
           {isPaidOnline ? (
             <span className="inline-flex items-center rounded-full bg-[#F0FBF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#047857] ring-1 ring-inset ring-[#BFE8D2]">
               Paid online
@@ -84,13 +89,16 @@ export function OnlineBookingCard({ booking, canConvert, onMove, acceptAsOrder }
         </div>
 
         {/* Customer & service */}
-        <Link href={`/bookings/view?id=${encodeURIComponent(booking.id)}`} className="mt-3 block group">
-          <b className="block truncate text-[16px] font-bold tracking-[-0.015em] text-ink group-hover:underline">
-            {bookingCustomerLabel(booking.customer)}
-          </b>
-          <p className="mt-0.5 truncate text-[13.5px] font-semibold text-[#57534E]">
-            {bookingTitle(booking)}
-          </p>
+        <Link href={`/bookings/view?id=${encodeURIComponent(booking.id)}`} className="mt-3 flex items-center gap-2.5 group">
+          {river ? <RiverCustomerBadge size="sm" /> : null}
+          <div className="min-w-0 flex-1">
+            <b className="block truncate text-[16px] font-bold tracking-[-0.015em] text-ink group-hover:underline">
+              {bookingCustomerLabel(booking.customer)}
+            </b>
+            <p className="mt-0.5 truncate text-[13.5px] font-semibold text-[#57534E]">
+              {bookingTitle(booking)}
+            </p>
+          </div>
         </Link>
 
         {/* Slot & fulfillment */}

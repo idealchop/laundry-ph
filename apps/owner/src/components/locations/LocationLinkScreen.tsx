@@ -1,4 +1,6 @@
 "use client";
+import { RiverCustomerBadge } from "@/components/common/RiverCustomerBadge";
+import { isRiverCustomerOrigin, RIVER_CUSTOMER_CARD_CLASS } from "@/lib/river-customer";
 
 import { useCallback, useEffect, useState } from "react";
 import { BarChart3, Check, Home, Minus, Play, Plus, ScanLine, UserRound, X } from "lucide-react";
@@ -30,6 +32,7 @@ interface StaffSaleRow {
   service: string;
   totalCentavos: number;
   createdAt: number;
+  isRiverCustomer?: boolean;
 }
 
 interface StaffQueueRow {
@@ -37,6 +40,7 @@ interface StaffQueueRow {
   ref: string;
   status: OrderStatus;
   source?: "river-mobile" | "walk-in";
+  isRiverCustomer?: boolean;
   customer: string;
   detail: string;
   next: OrderStatus | null;
@@ -428,20 +432,20 @@ export function LocationLinkScreen({ token: rawToken }: { token: string }) {
                 </div>
               ) : (
                 <ul className="flex flex-col gap-2.5">
-                  {view.queue.map((row) => (
-                    <li key={row.id} className="rounded-[22px] border border-[#E7E5E1] bg-white p-4 shadow-[0_1px_2px_rgba(28,25,23,0.04)]">
+                  {view.queue.map((row) => {
+                    const river = row.isRiverCustomer ?? isRiverCustomerOrigin({ source: row.source });
+                    return (
+                    <li key={row.id} data-river-app={river ? "true" : undefined} className={"rounded-[22px] border p-4 " + (river ? RIVER_CUSTOMER_CARD_CLASS : "border-[#E7E5E1] bg-white shadow-[0_1px_2px_rgba(28,25,23,0.04)]")}>
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="rounded-full bg-[#F5F5F4] px-2 py-0.5 text-[11px] font-bold text-ink">
-                            {row.source === "river-mobile" ? "River Mobile" : "Walk-in"}
-                          </span>
-                          <span className="text-[12px] font-bold text-muted">{row.ref}</span>
-                        </div>
+                        <span className="text-[12px] font-bold text-muted">{row.ref}</span>
                         <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1D4ED8]">
                           {ORDER_STATUS_LABEL[row.status]}
                         </span>
                       </div>
-                      <b className="mt-2 block text-[15.5px] font-bold text-ink">{row.customer}</b>
+                      <div className="mt-2 flex items-center gap-2.5">
+                        {river ? <RiverCustomerBadge size="sm" /> : null}
+                        <b className="block truncate text-[15.5px] font-bold text-ink">{row.customer}</b>
+                      </div>
                       <p className="mt-0.5 text-[13px] font-medium text-muted">{row.detail}</p>
                       {row.next ? (
                         <Button
@@ -455,7 +459,8 @@ export function LocationLinkScreen({ token: rawToken }: { token: string }) {
                         </Button>
                       ) : null}
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
             </section>
@@ -500,10 +505,13 @@ export function LocationLinkScreen({ token: rawToken }: { token: string }) {
               ) : (
                 <ul className="mt-3 divide-y divide-[#F2F1EE]">
                   {scopedSales.map((s) => (
-                    <li key={s.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
-                      <div className="min-w-0">
-                        <b className="block truncate text-[14px] font-bold text-ink">{s.customer}</b>
-                        <small className="block truncate text-[12px] font-medium text-muted">{s.ref} · {s.service}</small>
+                    <li key={s.id} data-river-app={s.isRiverCustomer ? "true" : undefined} className={"flex items-center justify-between gap-3 rounded-[12px] px-2 py-2.5 " + (s.isRiverCustomer ? "bg-slate-100" : "")}>
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {s.isRiverCustomer ? <RiverCustomerBadge size="xs" /> : null}
+                        <div className="min-w-0">
+                          <b className="block truncate text-[14px] font-bold text-ink">{s.customer}</b>
+                          <small className="block truncate text-[12px] font-medium text-muted">{s.ref} · {s.service}</small>
+                        </div>
                       </div>
                       <b className="flex-none text-[14px] font-extrabold tabular-nums text-ink">{money(s.totalCentavos)}</b>
                     </li>

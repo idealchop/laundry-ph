@@ -77,6 +77,8 @@ function toOrder(snap: DocumentSnapshot): Order {
     queueNo: num(d.queueNo),
     ticketId: String(d.ticketId ?? d.ref ?? snap.id),
     source: d.source === "river-mobile" ? "river-mobile" : "walk-in",
+    ...(typeof d.channel === "string" && d.channel ? { channel: d.channel } : {}),
+    ...(typeof d.apiKeyId === "string" && d.apiKeyId ? { apiKeyId: d.apiKeyId } : {}),
     status: normStatus(d.status),
     customer: { name: String(d.customer?.name ?? "Walk-in customer"), avatar: d.customer?.avatar ?? "sky", ...(d.customer?.phone ? { phone: String(d.customer.phone) } : {}) },
     customerId: d.customerId ?? null,
@@ -120,6 +122,8 @@ function toBooking(snap: DocumentSnapshot): Booking {
     shopId: String(d.shopId ?? ""),
     ref: String(d.ref ?? snap.id.slice(0, 8).toUpperCase()),
     source: "river-mobile",
+    ...(typeof d.channel === "string" && d.channel ? { channel: d.channel } : {}),
+    ...(typeof d.apiKeyId === "string" && d.apiKeyId ? { apiKeyId: d.apiKeyId } : {}),
     status: (BOOKING_STATUSES as string[]).includes(d.status) ? (d.status as BookingStatus) : "requested",
     customer: {
       name: String(d.customer?.name ?? "River Mobile customer"),

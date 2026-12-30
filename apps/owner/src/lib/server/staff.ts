@@ -11,6 +11,7 @@ import { dayKey } from "@/lib/format";
 import { buildWalkInOrder, formatRef, makeTicketId, nextStatus, ticketStage, toPublicTicket } from "@/lib/orders";
 import { ORDER_FLOW } from "@/data/types";
 import { PARTNER_WALKINS_PER_DAY, walkInLimit, WALKIN_LIMIT_MESSAGE } from "@/lib/plans";
+import { isRiverCustomerOrigin } from "@/lib/river-customer";
 import { adminDb } from "./admin";
 import { normUnit, withRush } from "@/lib/units";
 import { applySupplyUse, resolveSupplyUse, withSupplies } from "@/lib/supplies";
@@ -89,24 +90,58 @@ export async function staffView(link: StaffLink) {
   const limit = walkInLimit(tier, await allUnlocked());
   const used = num(usage.data()?.walkIns);
   const cat = normCatalog(catalog.data() ?? {});
-  const queue = orders.docs
-    .map((d) => ({ id: d.id, ...d.data() } as DocumentData & { id: string }))
+  const allOrders = orders.docs.map((d) => ({ id: d.id, ...d.data() } as DocumentData & { id: string }));
+  const queueDocs = allOrders
     .filter((o) => (o.branchId || "home") === link.branchId && !["claimed", "delivered", "cancelled"].includes(o.status))
     .sort((a, b) => ms(a.createdAt) - ms(b.createdAt))
-    .slice(0, 50)
-    .map((o) => ({ id: o.id, ref: String(o.ref), status: o.status as OrderStatus, source: o.source === "river-mobile" ? "river-mobile" : "walk-in", customer: String(o.customer?.name ?? "Walk-in customer").slice(0, 40), detail: String(o.detail ?? o.serviceName ?? ""), next: nextStatus({ status: o.status, source: o.source }) }));
+    .slice(0, 50);
   const actor = actorOf(link);
-  const myOrders = orders.docs
-    .map((d) => ({ id: d.id, ...d.data() } as DocumentData & { id: string }))
-    .filter((o) => o.createdBy === actor && o.status !== "cancelled");
+  const myOrders = allOrders.filter((o) => o.createdBy === actor && o.status !== "cancelled");
   const mineToday = myOrders.filter((o) => ms(o.createdAt) >= start).length;
-  const sales = myOrders.slice(0, 100).map((o) => ({
+  const salesDocs = myOrders.slice(0, 100);
+
+  // Resolve channel/apiKeyId for older converted orders that only have bookingId
+  const bookingIds = [...new Set([...queueDocs, ...salesDocs].filter((o) => o.source === "river-mobile" && !o.channel && typeof o.bookingId === "string" && o.bookingId).map((o) => String(o.bookingId)))];
+  const bookingOrigin = new Map<string, { channel?: string; apiKeyId?: string }>();
+  if (bookingIds.length) {
+    const snaps = await Promise.all(bookingIds.slice(0, 50).map((id) => ref.collection("bookings").doc(id).get()));
+    for (const s of snaps) {
+      if (s.exists) {
+        const bd = s.data() ?? {};
+        bookingOrigin.set(s.id, {
+          channel: typeof bd.channel === "string" ? bd.channel : undefined,
+          apiKeyId: typeof bd.apiKeyId === "string" ? bd.apiKeyId : undefined,
+        });
+      }
+    }
+  }
+  const isOrderRiver = (o: DocumentData) => {
+    const bo = typeof o.bookingId === "string" ? bookingOrigin.get(o.bookingId) : undefined;
+    return isRiverCustomerOrigin({
+      source: typeof o.source === "string" ? o.source : undefined,
+      channel: (typeof o.channel === "string" ? o.channel : undefined) ?? bo?.channel,
+      apiKeyId: (typeof o.apiKeyId === "string" ? o.apiKeyId : undefined) ?? bo?.apiKeyId,
+    });
+  };
+
+  const queue = queueDocs.map((o) => ({
+    id: o.id,
+    ref: String(o.ref),
+    status: o.status as OrderStatus,
+    source: o.source === "river-mobile" ? "river-mobile" : "walk-in",
+    isRiverCustomer: isOrderRiver(o),
+    customer: String(o.customer?.name ?? "Walk-in customer").slice(0, 40),
+    detail: String(o.detail ?? o.serviceName ?? ""),
+    next: nextStatus({ status: o.status, source: o.source }),
+  }));
+  const sales = salesDocs.map((o) => ({
     id: o.id,
     ref: String(o.ref ?? ""),
     customer: String(o.customer?.name ?? "Walk-in customer").slice(0, 40),
     service: String(o.serviceName ?? o.detail ?? "Laundry"),
     totalCentavos: cents(o, "totalCentavos"),
     createdAt: ms(o.createdAt),
+    isRiverCustomer: isOrderRiver(o),
   }));
   return {
     shopName: link.shopName, branchName: link.branchName, expiresAt: link.expiresAt,
@@ -241,7 +276,16 @@ export async function memberWalkIn(shopId: string, uid: string, input: import("@
       built = buildWalkInOrder(catalog, { ...input, addOnIds, addOnQty: res.addOnQty, branchId, customer: { ...input.customer, id: customerId } },
         { shopId, ref: refCode, queueNo, ticketId, uid, now, sample: shop.sample === true });
     } catch (e) { throw new StaffError(400, (e as Error).message); }
-    if (bookingRef) built = { ...built, source: "river-mobile", bookingId: bookingRef.id };
+    if (bookingRef) {
+      const bd = bookingSnap?.data() ?? {};
+      built = {
+        ...built,
+        source: "river-mobile",
+        bookingId: bookingRef.id,
+        ...(typeof bd.channel === "string" && bd.channel ? { channel: bd.channel } : {}),
+        ...(typeof bd.apiKeyId === "string" && bd.apiKeyId ? { apiKeyId: bd.apiKeyId } : {}),
+      };
+    }
     if (use.used.length) {
       built = { ...built, suppliesUsed: use.used };
       tx.set(ref.collection("meta").doc("catalog"), { supplies: use.supplies, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
