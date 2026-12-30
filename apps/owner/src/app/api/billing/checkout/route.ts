@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
+import { isPlanUnavailable } from "@/lib/plans";
 
 /**
  * Checkout intent stub.
- * When PAYMONGO_SECRET_KEY is set, this should create a PayMongo Checkout Session
- * (amount in centavos) and return the checkout URL. Until then we acknowledge a
- * demo intent so the client can upgrade the shop via Firestore directly.
+ * One-time Lifetime plans are unavailable for new purchases.
  */
 export async function POST(req: Request) {
   let body: { shopId?: string; planOptionId?: string; amountCentavos?: number; demo?: boolean } = {};
@@ -16,6 +15,12 @@ export async function POST(req: Request) {
   const amount = Math.round(Number(body.amountCentavos ?? 0));
   if (!body.shopId || !body.planOptionId || !Number.isFinite(amount) || amount < 0) {
     return NextResponse.json({ error: "missing_fields" }, { status: 400 });
+  }
+  if (isPlanUnavailable(body.planOptionId)) {
+    return NextResponse.json(
+      { error: "plan_unavailable", message: "One-time Lifetime plans are currently unavailable." },
+      { status: 400 },
+    );
   }
 
   const secret = process.env.PAYMONGO_SECRET_KEY;
@@ -30,8 +35,6 @@ export async function POST(req: Request) {
     });
   }
 
-  // Placeholder for live PayMongo Checkout Session create.
-  // See https://developers.paymongo.com/docs — amount is integer centavos.
   return NextResponse.json({
     mode: "paymongo_stub",
     message: "PAYMONGO_SECRET_KEY is set but live Checkout Session create is not implemented yet.",

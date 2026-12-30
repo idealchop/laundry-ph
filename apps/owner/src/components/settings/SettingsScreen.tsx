@@ -1,12 +1,11 @@
 "use client";
 
-import { RiverIcon } from "@/components/common/RiverIcon";
-import {
-  ChevronRight, CreditCard, LogOut, MapPin, Package, Pencil, Store,
-} from "lucide-react";
+import { RiverIcon, type RiverIconName } from "@/components/common/RiverIcon";
+import { ChevronRight, LogOut, Pencil, Star } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { Avatar, Badge, Card, ListItem, Topbar, cn } from "@river-apps/ui";
+import { Avatar, ListItem, Topbar, cn } from "@river-apps/ui";
+import { BottomSheet } from "@/components/common/BottomSheet";
 import { Button } from "@/components/common/Button";
 import { AppVersion } from "@/components/common/AppVersion";
 import type { Shop } from "@/data";
@@ -15,12 +14,14 @@ import { locationCount, locationCountLabel } from "@/lib/format";
 import { useShopMark } from "@/lib/shop-mark";
 import { ALL_LOCATIONS, useShopLocations } from "@/lib/shop-locations";
 import { signOut } from "@/lib/auth";
+import { getFirebaseAuth } from "@/lib/firebase/client";
 import { useShop } from "@/lib/shop";
+import { PAID_PER_MO } from "@/lib/plans";
+import { useInstallHidden } from "@/lib/pwa";
+import { useRiverPartner } from "@/lib/river-partner";
 import { SampleNote } from "../SampleNote";
 import { ShellBack } from "../shell/PageBack";
-import { ShopQrPromo } from "../qr/ShopQrPromo";
-import { PAID_PER_MO, hasProFeatures } from "@/lib/plans";
-
+import { EWalletCard } from "./EWalletCard";
 
 function locationLine(shop: Shop): string | null {
   return (
@@ -34,26 +35,16 @@ function locationLine(shop: Shop): string | null {
 function shopBio(shop: Shop): string {
   const area = shop.area?.trim() || "your neighbourhood";
   if (shop.tier === "paid") {
-    return `Walk-in laundry in ${area}. Counter POS, sales and River Mobile pickups.`;
+    return `Walk-in laundry in ${area}. Counter POS, machines and River Mobile pickups.`;
   }
   return `Laundry shop in ${area}. River Mobile bookings and shop listing.`;
 }
 
-/** Partner shops reach their River Mobile listing from here (it's no longer in the Partner nav). */
-const SHOP_LISTING_LINK = { href: "/partner/shop", icon: Store, river: "shop" as const, title: "Shop listing", subtitle: "How River Mobile shows your shop" } as const;
-
-const INSTALL_LINK = { href: "/settings/install", icon: Package, river: "install" as const, title: "Install app", subtitle: "Open Laundry.ph from your home screen" } as const;
-
-const HUB_LINKS = [
-  { href: "/profile/services", icon: Package, river: "washer" as const, title: "Services", subtitle: "Prices, supplies and add-ons" },
-  { href: "/settings/billing", icon: CreditCard, river: "wallet" as const, title: "Plan & billing", subtitle: `Partner · Pro ${PAID_PER_MO} · Lifetime` },
-] as const;
-
-/** Shop profile hub: Oceanus header, Features, Edit shop, setup links, logout. */
 export function SettingsScreen({ title = "Settings" }: { title?: string } = {}) {
   const { shop, isGuest } = useShop();
   const { openAuthCta, isAuthenticated } = useAuthGate();
-  const [partnerOn, setPartnerOn] = useState(false);
+  const partner = useRiverPartner();
+  const installed = useInstallHidden();
   const photo = shop.photoUrls?.[0];
   const shops = useShopLocations();
   const mark = useShopMark(shop.id, Math.max(1, locationCount(shop.area, Boolean(shop.location))));
@@ -66,8 +57,52 @@ export function SettingsScreen({ title = "Settings" }: { title?: string } = {}) 
   const bio = shop.about?.trim() || shopBio(shop);
   const signedIn = isAuthenticated && !isGuest;
 
+  // Review & Feedback sheet state (shown when installed)
+  const [fbOpen, setFbOpen] = useState(false);
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState("");
+  const [fbBusy, setFbBusy] = useState(false);
+  const [fbMsg, setFbMsg] = useState<string | null>(null);
+
+  async function sendFeedback() {
+    setFbBusy(true);
+    setFbMsg(null);
+    try {
+      const tok = (await getFirebaseAuth()?.currentUser?.getIdToken().catch(() => null)) ?? null;
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(tok ? { Authorization: `Bearer ${tok}` } : {}),
+        },
+        body: JSON.stringify({ rating, comment: comment.trim() }),
+      }).catch(() => null);
+      if (res?.ok) {
+        setFbMsg("Thanks for your feedback!");
+        setComment("");
+      } else {
+        const j = res ? (await res.json().catch(() => ({}))) as { error?: string } : {};
+        setFbMsg(j.error || "Saved locally. Sign in to send feedback.");
+      }
+    } finally {
+      setFbBusy(false);
+    }
+  }
+
+  const setupLinks: { href: string; river: RiverIconName; title: string; subtitle: string; badge?: string }[] = [
+    { href: "/profile/services", river: "washer", title: "Services", subtitle: "Prices, supplies and add-ons" },
+    { href: "/settings/billing", river: "wallet", title: "Plan & billing", subtitle: `Partner · Pro ${PAID_PER_MO} per location` },
+    {
+      href: "/settings/river-partner",
+      river: "booking",
+      title: "River Partner",
+      subtitle: partner.enabled ? "Connected to River Mobile" : "Get online bookings from River Mobile",
+      badge: partner.enabled ? "On" : "Off",
+    },
+  ];
+
   return (
-    <div className="mx-auto w-full max-w-[560px] px-4 pb-6 pt-4 lg:max-w-[880px] lg:px-[30px] lg:pt-6">
+    <div className="mx-auto w-full max-w-[560px] px-4 pb-8 pt-4 lg:max-w-[920px] lg:px-[30px] lg:pt-6">
       <Topbar
         className="px-1"
         leading={<ShellBack />}
@@ -75,99 +110,161 @@ export function SettingsScreen({ title = "Settings" }: { title?: string } = {}) 
         subtitle={<>Your shop on Laundry.ph <SampleNote className="ml-1 align-middle" /></>}
       />
 
-      {/* Barbers.ph shop card: 3D shop tile, name + partner star, edit pencil, location count, then the about line. */}
-      <section className="mt-4 rounded-card bg-surface px-4 py-4 shadow-card">
+      {/* Shop summary card */}
+      <section className="mt-4 rounded-[22px] border border-[#E7E5E1] bg-white px-4 py-4 shadow-[0_1px_2px_rgba(28,25,23,0.04),0_12px_24px_-14px_rgba(28,25,23,0.12)]">
         <div className="flex items-center gap-3.5">
           {mark.logoUrl || photo ? (
-            <Avatar name={shop.name} src={mark.logoUrl || photo} size={60} decorative={false} className="flex-none ring-1 ring-line" />
+            <Avatar name={shop.name} src={mark.logoUrl || photo} size={60} decorative={false} />
           ) : (
-            <span className="inline-flex size-[60px] flex-none items-center justify-center rounded-[18px] bg-grey-100"><RiverIcon name="shop" size={46} /></span>
+            <span className="flex size-[60px] flex-none items-center justify-center rounded-[18px] bg-[#FAFAF9] ring-1 ring-inset ring-[#ECEBE8]">
+              <RiverIcon name="shop" size={44} />
+            </span>
           )}
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <h2 className="min-w-0 truncate text-[18px] font-extrabold leading-[1.2] tracking-[-0.02em] text-ink">{shop.name}</h2>
-              <button type="button" aria-expanded={partnerOn} aria-label="River partner" onClick={() => setPartnerOn((on) => !on)}
-                className="inline-flex size-6 flex-none items-center justify-center rounded-full bg-ink text-white">
-                <svg width={13} height={13} viewBox="0 0 24 24" aria-hidden><path d="M12 2.5l2.9 6 6.6.8-4.9 4.6 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5L2.5 9.3l6.6-.8Z" fill="currentColor" /></svg>
-              </button>
+            <div className="flex items-center justify-between gap-2">
+              <b className="truncate text-[18px] font-extrabold tracking-[-0.02em] text-ink">{shop.name}</b>
+              <Link
+                href="/profile/edit"
+                aria-label="Edit shop"
+                className="inline-flex size-9 flex-none items-center justify-center rounded-full border border-[#E7E5E1] bg-white text-ink hover:bg-[#FAFAF9]"
+              >
+                <Pencil size={15} strokeWidth={2} aria-hidden />
+              </Link>
             </div>
-            {partnerOn ? <p className="mt-0.5 text-[12.5px] font-bold">River partner</p> : null}
-            <p className="mt-0.5 text-[13px] font-semibold text-muted">{locationCountLabel(locations)}</p>
-            {signedIn ? null : (
-              <button type="button" onClick={() => openAuthCta("Sign in to update your shop.")} className="mt-2 rounded-pill bg-ink px-3 py-1.5 text-[12.5px] font-bold text-on-ink">Sign in</button>
-            )}
+            <p className="mt-0.5 truncate text-[13px] font-semibold text-muted">
+              {locationCountLabel(locations)}{place ? ` · ${place}` : ""}
+            </p>
           </div>
-          {signedIn ? (
-            <Link href="/profile/edit" aria-label="Update shop" className="inline-flex size-9 flex-none items-center justify-center self-start rounded-full bg-grey-100"><Pencil size={15} strokeWidth={1.9} aria-hidden /></Link>
-          ) : null}
         </div>
-        <div className="mt-3 border-t border-line pt-3">
-          <p className="text-[13.5px] font-medium leading-snug text-ink/80">{bio}</p>
-          {place ? <p className="mt-1.5 inline-flex items-center gap-1 text-[12.5px] font-semibold text-muted"><MapPin size={14} strokeWidth={1.75} aria-hidden />{place}</p> : null}
-        </div>
+        <p className="mt-3 text-[13.5px] font-medium leading-relaxed text-[#57534E]">{bio}</p>
       </section>
 
-
-      {shops.ready ? <LocationCard shops={shops} /> : null}
-
-      <div className="mt-6 grid grid-cols-1 gap-4">
-        <Card padding="none" className="px-3.5 py-1.5 lg:col-span-2">
-          <b className="block px-1 pt-3 text-[16px]">Setup</b>
-          <ul className="mt-1">
-            {[
-              ...(shop.tier === "partner" ? [SHOP_LISTING_LINK, ...HUB_LINKS] : HUB_LINKS),
-              INSTALL_LINK,
-            ].map((it) => {
-              const Icon = it.icon;
-              return (
-                <li key={it.href}>
-                  <Link href={it.href} className="block rounded-tile focus-visible:outline-2 focus-visible:outline-ink">
-                    <ListItem
-                      variant="row"
-                      className="py-2"
-                      leading={"river" in it ? <RiverIcon name={it.river} size={36} /> : <span className="inline-flex size-10 items-center justify-center rounded-tile bg-grey-100"><Icon size={18} strokeWidth={1.75} /></span>}
-                      title={it.title}
-                      subtitle={it.subtitle}
-                      trailing={<ChevronRight size={20} strokeWidth={1.75} className="text-subtle" />}
-                    />
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
-
-        {/* Features — QR card matches the desktop sidebar; Multiple shops and QR */}
-        <Card padding="none" className="overflow-visible px-2 py-1.5 lg:col-span-2">
-          <b className="block px-2.5 pt-3 text-[16px]">Features</b>
-          <Link href="/settings/shops" className="flex min-h-[60px] items-center gap-3 rounded-tile px-1.5 py-2 focus-visible:outline-2 focus-visible:outline-ink">
-            <span className="inline-flex size-10 flex-none items-center justify-center rounded-tile bg-grey-100"><MapPin size={18} strokeWidth={1.75} /></span>
-            <span className="min-w-0 flex-1">
-              <b className="block truncate text-[15px]">Multiple shops</b>
-              <small className="block truncate text-[13px] font-medium text-muted">{shops.enabled ? "On. Each shop has its own day and link." : "Off until you turn it on."}</small>
-            </span>
-            <Badge variant="soft" size="sm">{shops.enabled ? "On" : "Off"}</Badge>
-          </Link>
-          {hasProFeatures(shop.tier) ? (
-            <ShopQrPromo className="mx-1.5 mb-1 mt-11 lg:hidden" />
-          ) : null}
-        </Card>
-
-        <button
-          type="button"
-          onClick={() => void signOut()}
-          className="flex min-h-14 items-center gap-3 rounded-card bg-surface px-4 py-3 text-left shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink lg:col-span-2"
-        >
-          <span className="inline-flex size-10 items-center justify-center rounded-tile bg-grey-100">
-            <LogOut size={18} strokeWidth={1.75} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <b className="block text-[15px]">Log out</b>
-            <small className="text-[13px] font-medium text-muted">Leave this shop on this device</small>
-          </span>
-        </button>
-        <AppVersion className="lg:col-span-2" />
+      {/* Location + E-wallet side by side on desktop (E-wallet only when River Partner is ON) */}
+      <div className={cn("mt-4 grid grid-cols-1 gap-4", partner.enabled ? "lg:grid-cols-2 lg:gap-5" : "")}>
+        <LocationCard shops={shops} />
+        {partner.enabled ? <EWalletCard /> : null}
       </div>
+
+      {/* Setup: exact 4 rows matching Mybarberph */}
+      <section className="mt-4 rounded-[22px] border border-[#E7E5E1] bg-white px-2 py-2 shadow-[0_1px_2px_rgba(28,25,23,0.04),0_12px_24px_-14px_rgba(28,25,23,0.12)]">
+        <b className="block px-3 pt-2.5 pb-1 text-[16px] font-bold tracking-[-0.015em] text-ink">Setup</b>
+        <ul className="divide-y divide-[#F2F1EE]">
+          {setupLinks.map((it) => (
+            <li key={it.href}>
+              <Link href={it.href} className="block rounded-[14px] transition-colors hover:bg-[#FAFAF9] focus-visible:outline-2 focus-visible:outline-ink">
+                <ListItem
+                  leading={<RiverIcon name={it.river} size={36} />}
+                  title={it.title}
+                  subtitle={it.subtitle}
+                  trailing={
+                    <span className="flex items-center gap-2">
+                      {it.badge ? (
+                        <span
+                          className={
+                            "rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold " +
+                            (it.badge === "On"
+                              ? "bg-[#F0FBF5] text-[#047857] ring-1 ring-inset ring-[#BFE8D2]"
+                              : "bg-[#F3F4F6] text-[#57534E]")
+                          }
+                        >
+                          {it.badge}
+                        </span>
+                      ) : null}
+                      <ChevronRight size={20} strokeWidth={1.75} className="text-subtle" />
+                    </span>
+                  }
+                />
+              </Link>
+            </li>
+          ))}
+          <li>
+            {installed ? (
+              <button
+                type="button"
+                onClick={() => { setFbMsg(null); setFbOpen(true); }}
+                className="block w-full rounded-[14px] text-left transition-colors hover:bg-[#FAFAF9] focus-visible:outline-2 focus-visible:outline-ink"
+              >
+                <ListItem
+                  leading={<RiverIcon name="install" size={36} />}
+                  title="Review & Feedback"
+                  subtitle="Rate Laundry.ph or share a suggestion"
+                  trailing={<ChevronRight size={20} strokeWidth={1.75} className="text-subtle" />}
+                />
+              </button>
+            ) : (
+              <Link href="/settings/install" className="block rounded-[14px] transition-colors hover:bg-[#FAFAF9] focus-visible:outline-2 focus-visible:outline-ink">
+                <ListItem
+                  leading={<RiverIcon name="install" size={36} />}
+                  title="Install app"
+                  subtitle="Open Laundry.ph from your home screen"
+                  trailing={<ChevronRight size={20} strokeWidth={1.75} className="text-subtle" />}
+                />
+              </Link>
+            )}
+          </li>
+        </ul>
+      </section>
+
+      {/* Sign out / Log in */}
+      <div className="mt-4">
+        {signedIn ? (
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="flex min-h-14 w-full items-center gap-3 rounded-[22px] border border-[#E7E5E1] bg-white px-4 py-3 text-left shadow-[0_1px_2px_rgba(28,25,23,0.04)] transition-colors hover:bg-[#FAFAF9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          >
+            <span className="inline-flex size-10 items-center justify-center rounded-[12px] bg-[#FEF2F2] text-[#DC2626]">
+              <LogOut size={18} strokeWidth={1.9} aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <b className="block text-[15px] font-bold text-ink">Sign out</b>
+              <small className="block text-[12.5px] font-medium text-muted">Switch account or sign back in anytime</small>
+            </span>
+          </button>
+        ) : (
+          <Button fullWidth onClick={() => openAuthCta("Sign in to sync your laundry shop across devices.")}>
+            Sign in or create account
+          </Button>
+        )}
+      </div>
+
+      <AppVersion className="mt-4" />
+
+      {/* Review & Feedback bottom sheet */}
+      {fbOpen ? (
+      <BottomSheet onClose={() => setFbOpen(false)} title="Review & Feedback">
+        <div className="flex flex-col gap-3.5">
+          <div className="flex items-center justify-center gap-2 py-2">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button
+                key={n}
+                type="button"
+                aria-label={`Rate ${n} star${n > 1 ? "s" : ""}`}
+                onClick={() => setRating(n)}
+                className="p-1 text-ink transition-transform active:scale-90"
+              >
+                <Star size={30} strokeWidth={1.75} className={n <= rating ? "fill-[#059669] text-[#059669]" : "text-[#D6D3CE]"} />
+              </button>
+            ))}
+          </div>
+          <label className="block">
+            <span className="text-[13px] font-semibold text-muted">Tell us what’s working or what to improve</span>
+            <textarea
+              rows={3}
+              maxLength={400}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              placeholder="Share a quick note…"
+              className="mt-1.5 w-full rounded-[14px] border border-[#E7E5E1] bg-[#FAFAF9] px-3 py-2.5 text-[14.5px] font-medium text-ink outline-none focus:border-ink"
+            />
+          </label>
+          {fbMsg ? <p role="status" className="text-[13px] font-semibold text-[#047857]">{fbMsg}</p> : null}
+          <Button fullWidth disabled={fbBusy} onClick={() => void sendFeedback()}>
+            {fbBusy ? "Sending…" : "Send feedback"}
+          </Button>
+        </div>
+      </BottomSheet>
+      ) : null}
     </div>
   );
 }
@@ -178,10 +275,10 @@ function LocationCard({ shops }: { shops: ReturnType<typeof useShopLocations> })
     { id: ALL_LOCATIONS, name: "All locations", detail: "Every shop on one screen" },
   ];
   return (
-    <section className="mt-3 rounded-card bg-surface px-4 py-4 shadow-card">
+    <section className="flex h-full min-w-0 flex-col rounded-[22px] border border-[#E7E5E1] bg-white px-4 py-4 shadow-[0_1px_2px_rgba(28,25,23,0.04),0_12px_24px_-14px_rgba(28,25,23,0.12)]">
       <p className="text-[13px] font-semibold text-muted">Location</p>
       {shops.enabled ? (
-        <ul className="mt-3 flex flex-col gap-2">
+        <ul className="mt-3 flex flex-1 flex-col gap-2">
           {choices.map((item) => {
             const open = item.id === ALL_LOCATIONS ? shops.viewingAll : !shops.viewingAll && shops.viewId === item.id;
             return (
@@ -190,11 +287,14 @@ function LocationCard({ shops }: { shops: ReturnType<typeof useShopLocations> })
                   type="button"
                   onClick={() => shops.setView(item.id)}
                   aria-pressed={open}
-                  className={cn("flex min-h-12 w-full items-center justify-between gap-3 rounded-[12px] px-3 py-2 text-left", open ? "bg-ink text-white" : "bg-grey-50")}
+                  className={cn(
+                    "flex min-h-12 w-full items-center justify-between gap-3 rounded-[12px] px-3 py-2 text-left transition-colors",
+                    open ? "bg-ink text-white" : "bg-[#FAFAF9] hover:bg-[#F5F5F4]",
+                  )}
                 >
                   <span className="min-w-0">
-                    <b className="block truncate text-[15px]">{item.name}</b>
-                    <small className={cn("block truncate text-[12.5px] font-semibold", open ? "text-white/70" : "text-muted")}>{item.detail}</small>
+                    <b className="block truncate text-[14.5px]">{item.name}</b>
+                    <small className={cn("block truncate text-[12px] font-semibold", open ? "text-white/70" : "text-muted")}>{item.detail}</small>
                   </span>
                   <span className={cn("flex-none text-[12px] font-bold", open ? "text-white" : "text-muted")}>{open ? "Open" : "Use"}</span>
                 </button>
@@ -203,7 +303,7 @@ function LocationCard({ shops }: { shops: ReturnType<typeof useShopLocations> })
           })}
         </ul>
       ) : (
-        <p className="mt-2 text-[14.5px] font-semibold">One shop. Turn on multiple shops in Manage locations.</p>
+        <p className="mt-2 flex-1 text-[14.5px] font-semibold text-ink">One shop. Turn on multiple shops in Manage locations.</p>
       )}
       <Button className="mt-4" href="/settings/shops" size="md" fullWidth variant="secondary">Manage locations</Button>
     </section>

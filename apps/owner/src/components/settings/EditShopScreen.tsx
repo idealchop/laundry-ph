@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Badge, Card, Input, cn } from "@river-apps/ui";
 import { Button } from "@/components/common/Button";
 import type { Shop, ShopAddress, ShopLocation } from "@/data";
-import { fileToDataUrl } from "@/components/community/posts";
+import { fileToDataUrl } from "@/lib/image-upload";
 import { useAuthGate } from "@/components/auth/AuthGateProvider";
 import { useAuth } from "@/lib/auth";
 import { reverseGeocodePin } from "@/lib/geocode";

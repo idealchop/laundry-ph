@@ -1,13 +1,13 @@
 import { Suspense } from "react";
-import { OrderBoard } from "@/components/orders/OrderBoard";
+import { MachinesBoard } from "@/components/orders/MachinesBoard";
 import { ListSkeleton } from "@/components/common/Skeleton";
 
-export const metadata = { title: "Queue" };
+export const metadata = { title: "Machines" };
 
 export default function OrdersPage() {
   return (
     <Suspense fallback={<ListSkeleton />}>
-      <OrderBoard />
+      <MachinesBoard />
     </Suspense>
   );
 }

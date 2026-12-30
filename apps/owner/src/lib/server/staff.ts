@@ -53,7 +53,8 @@ function normCatalogRaw(d: DocumentData): Catalog {
 
 export interface StaffLink { token: string; shopId: string; branchId: string; branchName: string; shopName: string; expiresAt: number; staffId?: string; staffName?: string }
 
-export async function resolveLink(token: string): Promise<StaffLink> {
+export async function resolveLink(rawToken: string): Promise<StaffLink> {
+  const token = decodeURIComponent(rawToken || "").trim().split(/\s+/)[0]?.replace(/[^a-z0-9]+$/gi, "").replace(/^[^a-z0-9]+/gi, "") ?? "";
   if (!/^[a-z0-9]{20,40}$/.test(token)) throw new StaffError(404, "This link is not active.");
   const snap = await adminDb().collection("staff_links").doc(token).get();
   const d = snap.data();
@@ -82,7 +83,7 @@ export async function staffView(link: StaffLink) {
   const start = Date.parse(`${today}T00:00:00+08:00`);
   const [shop, catalog, usage, orders] = await Promise.all([
     ref.get(), ref.collection("meta").doc("catalog").get(), ref.collection("usage").doc(today).get(),
-    ref.collection("orders").where("createdAt", ">=", Timestamp.fromMillis(start - 6 * 86_400_000)).orderBy("createdAt", "desc").limit(STAFF_QUEUE_SCAN).get(),
+    ref.collection("orders").where("createdAt", ">=", Timestamp.fromMillis(start - 29 * 86_400_000)).orderBy("createdAt", "desc").limit(STAFF_QUEUE_SCAN).get(),
   ]);
   const tier = shop.data()?.tier === "paid" ? "paid" : "partner";
   const limit = walkInLimit(tier, await allUnlocked());
@@ -95,10 +96,21 @@ export async function staffView(link: StaffLink) {
     .slice(0, 50)
     .map((o) => ({ id: o.id, ref: String(o.ref), status: o.status as OrderStatus, source: o.source === "river-mobile" ? "river-mobile" : "walk-in", customer: String(o.customer?.name ?? "Walk-in customer").slice(0, 40), detail: String(o.detail ?? o.serviceName ?? ""), next: nextStatus({ status: o.status, source: o.source }) }));
   const actor = actorOf(link);
-  const mineToday = orders.docs.filter((d) => d.data().createdBy === actor && ms(d.data().createdAt) >= start && d.data().status !== "cancelled").length;
+  const myOrders = orders.docs
+    .map((d) => ({ id: d.id, ...d.data() } as DocumentData & { id: string }))
+    .filter((o) => o.createdBy === actor && o.status !== "cancelled");
+  const mineToday = myOrders.filter((o) => ms(o.createdAt) >= start).length;
+  const sales = myOrders.slice(0, 100).map((o) => ({
+    id: o.id,
+    ref: String(o.ref ?? ""),
+    customer: String(o.customer?.name ?? "Walk-in customer").slice(0, 40),
+    service: String(o.serviceName ?? o.detail ?? "Laundry"),
+    totalCentavos: cents(o, "totalCentavos"),
+    createdAt: ms(o.createdAt),
+  }));
   return {
     shopName: link.shopName, branchName: link.branchName, expiresAt: link.expiresAt,
-    staffName: link.staffName ?? null, mineToday,
+    staffName: link.staffName ?? null, mineToday, sales,
     services: cat.services.map((s) => ({ id: s.id, name: s.name, icon: s.icon, unit: s.unit, priceCentavos: s.priceCentavos, supplyModes: s.supplyModes ?? {}, supplyAmounts: s.supplyAmounts ?? {} })),
     defaults: cat.defaults,
     minKg: cat.minKg ?? 0,

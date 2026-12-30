@@ -6,7 +6,7 @@ import { AppShell } from "@river-apps/ui";
 import { useShop } from "@/lib/shop";
 import { hasProFeatures } from "@/lib/plans";
 import { LaundryBrand } from "../brand";
-import { ShopQrPromo } from "../qr/ShopQrPromo";
+import { ShopLocationsPromo } from "./ShopLocationsPromo";
 import { PlanGate } from "../billing/PlanGate";
 import { WideSidebar } from "../kit-extensions";
 import { OwnerTabBar } from "./OwnerTabBar";
@@ -21,20 +21,22 @@ const FOCUS_ROUTES = ["/scan", "/orders/new", "/profile/edit", "/profile/service
 export function OwnerShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() || "/";
   const { shop } = useShop();
-  /** Map legacy Paid routes onto the new IA for active highlighting. */
+  /** Map legacy Paid routes onto the IA for active highlighting. */
   const paidPath =
     pathname === "/history" || pathname.startsWith("/history/")
       ? "/orders"
       : pathname === "/sales" || pathname.startsWith("/sales/")
         ? "/home"
-        : pathname;
+        : pathname === "/profile" || pathname.startsWith("/profile/")
+          ? "/settings"
+          : pathname;
   const isPaid = hasProFeatures(shop.tier);
   // Partner shops always use Partner chrome. Paid shops use Paid chrome, except while browsing /partner/*.
   const usePartnerChrome = !isPaid || pathname === "/partner" || pathname.startsWith("/partner/");
   const focus = FOCUS_ROUTES.some((r) => pathname === r || pathname.startsWith(`${r}/`));
   const items = usePartnerChrome ? PARTNER_NAV : PAID_NAV;
   const tabs = usePartnerChrome ? PARTNER_TABS : PAID_TABS;
-  const pathForNav = usePartnerChrome ? pathname : paidPath;
+  const pathForNav = usePartnerChrome ? (pathname === "/profile" || pathname.startsWith("/profile/") ? "/settings" : pathname) : paidPath;
   const tabKey = activeKeyFor(tabs, pathForNav) ?? (usePartnerChrome ? "home" : "");
   const homeHref = !isPaid ? "/partner" : "/home";
 
@@ -46,7 +48,7 @@ export function OwnerShell({ children }: { children: ReactNode }) {
           brand={<Link href={homeHref} aria-label="Laundry.ph home"><LaundryBrand /></Link>}
           items={items}
           activeKey={activeKeyFor(items, pathForNav)}
-          footer={<ShopQrPromo />}
+          footer={<ShopLocationsPromo />}
         />
       }
       mobileTabBar={

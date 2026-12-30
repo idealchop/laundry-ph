@@ -39,14 +39,31 @@ const nextConfig: NextConfig = {
   // @river/map: tsc reads src/types/river-map.d.ts (paths); the bundler uses the vendored package source.
   turbopack: { root: fileURLToPath(new URL("../..", import.meta.url)), resolveAlias: { "@river/map": "./packages/river-map/src/index.ts" } },
   // COMPANION_ENABLED=1 (apphosting.dev.yaml) turns the AI Companion on; copied for the browser at build time.
-  env: { ...webConfigEnv(), NEXT_PUBLIC_APP_VERSION: APP_VERSION, NEXT_PUBLIC_BUILD_ID: BUILD_ID, NEXT_PUBLIC_COMPANION_ENABLED: process.env.COMPANION_ENABLED ?? process.env.NEXT_PUBLIC_COMPANION_ENABLED ?? "",
-    NEXT_PUBLIC_ALL_FEATURES_UNLOCKED: process.env.ALL_FEATURES_UNLOCKED ?? process.env.NEXT_PUBLIC_ALL_FEATURES_UNLOCKED ?? "" },
+  env: {
+    ...webConfigEnv(),
+    NEXT_PUBLIC_APP_VERSION: APP_VERSION,
+    NEXT_PUBLIC_BUILD_ID: BUILD_ID,
+    NEXT_PUBLIC_COMPANION_ENABLED: process.env.COMPANION_ENABLED ?? process.env.NEXT_PUBLIC_COMPANION_ENABLED ?? "",
+    NEXT_PUBLIC_ALL_FEATURES_UNLOCKED: process.env.ALL_FEATURES_UNLOCKED ?? process.env.NEXT_PUBLIC_ALL_FEATURES_UNLOCKED ?? "",
+  },
   ...(staticExport
     ? {
         output: "export" as const,
         images: { unoptimized: true },
       }
-    : {}),
+    : {
+        async redirects() {
+          return [
+            { source: "/moments", destination: "/home", permanent: true },
+            { source: "/moments/:path*", destination: "/home", permanent: true },
+            { source: "/community", destination: "/home", permanent: true },
+            { source: "/community/:path*", destination: "/home", permanent: true },
+            { source: "/messages", destination: "/home", permanent: true },
+            { source: "/qr", destination: "/settings", permanent: true },
+            { source: "/queue", destination: "/orders", permanent: true },
+          ];
+        },
+      }),
 };
 
 export default nextConfig;

@@ -31,6 +31,22 @@ export interface StaffMember {
   /** Private code in this person's link (/l/{token}); never expires, Reset makes a new one. */
   linkToken: string;
   addedAt: number;
+  /** Optional square JPEG data URL or hosted avatar for Machines & Manage locations. */
+  photoUrl?: string;
+}
+
+export const NEW_STAFF_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** True when this staff member was added within the last 24 hours. */
+export function isStaffNew(member: Pick<StaffMember, "addedAt">, now = Date.now()): boolean {
+  return typeof member.addedAt === "number" && member.addedAt > 0 && now - member.addedAt >= 0 && now - member.addedAt < NEW_STAFF_WINDOW_MS;
+}
+
+/** Clean a staff token pasted from chat/SMS (strips trailing punctuation or extra words). */
+export function cleanStaffToken(raw: string): string {
+  const trimmed = decodeURIComponent(raw || "").trim();
+  const firstWord = trimmed.split(/\s+/)[0] ?? "";
+  return firstWord.replace(/[^A-Za-z0-9_-]+$/g, "").replace(/^[^A-Za-z0-9_-]+/g, "");
 }
 
 interface Store {
@@ -326,7 +342,7 @@ export function addStaff(branchId: string, rawName: string): { member?: StaffMem
   const branch = store.branches.find((b) => b.id === branchId);
   if (!branch) return { error: "This location is gone." };
   if ((branch.staff ?? []).some((m) => m.name.toLowerCase() === name.toLowerCase())) return { error: `${name} is already here.` };
-  const member: StaffMember = { id: `st-${Date.now().toString(36)}`, name, linkToken: newLinkToken(), addedAt: Date.now() };
+  const member: StaffMember = { id: `st-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, name, linkToken: newLinkToken(), addedAt: Date.now() };
   updateBranch(branchId, { staff: [...(branch.staff ?? []), member] });
   return { member };
 }

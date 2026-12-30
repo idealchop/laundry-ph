@@ -8,7 +8,7 @@ import { UpgradeWall } from "./UpgradeWall";
 
 /**
  * Partner shops stay on Partner routes. Visiting a Paid-only path shows the upgrade wall
- * (and soft-redirects /home → /partner so sign-in lands correctly).
+ * (and soft-redirects /home -> /partner so sign-in lands correctly).
  */
 export function PlanGate({ children }: { children: ReactNode }) {
   const { shop } = useShop();
@@ -27,20 +27,16 @@ export function PlanGate({ children }: { children: ReactNode }) {
     if (pathname === "/home" || pathname === "/") return null;
     const feature =
       pathname.startsWith("/orders")
-        ? "Orders & POS"
+        ? "Machines & POS"
         : pathname.startsWith("/sales")
           ? "Sales"
           : pathname.startsWith("/history")
             ? "History"
-          : pathname.startsWith("/community")
-            ? "Moments"
             : pathname.startsWith("/profile")
-              ? "Profile"
-              : pathname.startsWith("/qr")
-                ? "QR codes"
-                : pathname.startsWith("/more")
-                  ? "More menu"
-                  : undefined;
+              ? "Settings"
+              : pathname.startsWith("/more")
+                ? "More menu"
+                : undefined;
     return <UpgradeWall feature={feature} />;
   }
   return <>{children}</>;

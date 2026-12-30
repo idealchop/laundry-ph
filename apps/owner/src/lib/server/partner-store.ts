@@ -96,7 +96,7 @@ export async function listShops(opts: { limit: number; cursor?: string | null })
   if (!showSamples()) q = db.collection("shops").where("sample", "==", false).orderBy(FieldPath.documentId()).limit(opts.limit + 1);
   if (opts.cursor) q = q.startAfter(opts.cursor);
   const snap = await q.get();
-  const docs = snap.docs.slice(0, opts.limit);
+  const docs = snap.docs.filter((d) => d.data()?.listedOnRiver !== false).slice(0, opts.limit);
   const catalogs = docs.length ? await db.getAll(...docs.map((d) => d.ref.collection("meta").doc("catalog"))) : [];
   return {
     data: docs.map((d, i) => toPublicShop(d, catalogs[i]?.data())),
@@ -109,6 +109,7 @@ export async function getShop(shopId: string): Promise<PublicShop | null> {
   const ref = db.collection("shops").doc(shopId);
   const [snap, catalog] = await db.getAll(ref, ref.collection("meta").doc("catalog"));
   if (!snap?.exists) return null;
+  if (snap.data()?.listedOnRiver === false) return null;
   if (snap.data()?.sample === true && !showSamples()) return null;
   return toPublicShop(snap, catalog?.data());
 }
