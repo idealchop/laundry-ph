@@ -3,6 +3,8 @@ import "@river-apps/tokens/fonts.css";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { PwaHost } from "@/components/pwa/PwaHost";
+import { BUILD_ID } from "@/lib/app-version";
+import { BUILD_META_NAME } from "@/lib/app-update";
 
 export const metadata: Metadata = {
   title: { default: "Laundry.ph", template: "%s · Laundry.ph" },
@@ -27,6 +29,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en-PH" suppressHydrationWarning>
       <head>
+        {/* Build id of this deploy; the update page compares it with a fresh fetch of "/". */}
+        <meta name={BUILD_META_NAME} content={BUILD_ID} />
         {/* Back from a Google redirect: cover the page ("Signing you in…") before React paints guest data. */}
         <script dangerouslySetInnerHTML={{ __html: "try{if(sessionStorage.getItem('laundry-ph-auth-redirect')==='1')document.documentElement.setAttribute('data-auth-redirect','')}catch(e){}" }} />
       </head>
