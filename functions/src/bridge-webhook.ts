@@ -1,6 +1,6 @@
 /**
- * Signed status webhooks to the River Bridge (POST {bridge}/hooks/laundry). Dev database only
- * (`laundrydb-dev`); these triggers are never bound to `laundrydb`.
+ * Signed status webhooks to the River Bridge (POST {bridge}/hooks/laundry). The dev triggers read
+ * `laundrydb-dev` and post to the dev `bridge`; the prod triggers read `laundrydb` and post to `bridgeProd`.
  *
  * Factor 1: a Google OIDC ID token minted by this function's runtime service account
  * (Cloud Functions gen2 default: 500578192242-compute@developer.gserviceaccount.com), audience
@@ -14,22 +14,26 @@ import { getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import {
+  BRIDGE_PROD_WEBHOOK_URL,
+  PROD_WEBHOOK_KEY_IDS,
   bridgeStatusEvent,
   isBridgeBooking,
   isRiverMobileSource,
   loadWebhookSettings,
   signWebhook,
+  type BridgeStage,
   type KeyBinding,
   type WebhookEvent,
 } from "./vendor/river-bridge/index.js";
 
 const DEV_DATABASE = "laundrydb-dev";
+const PROD_DATABASE = "laundrydb";
 const SECRET_TTL_MS = 5 * 60 * 1000;
 const secretCache = new Map<string, { value: string; at: number }>();
 
-function devDb() {
+function stageDb(database: string) {
   if (!getApps().length) initializeApp();
-  return getFirestore(DEV_DATABASE);
+  return getFirestore(database);
 }
 
 function log(result: string, extra: Record<string, unknown>) {
@@ -74,8 +78,21 @@ async function signingKey(keys: KeyBinding[]): Promise<{ keyId: string; secret: 
   return null;
 }
 
-async function deliver(event: WebhookEvent): Promise<void> {
-  const cfg = loadWebhookSettings(process.env);
+/**
+ * Prod settings come from RIVER_BRIDGE_PROD_WEBHOOK_URL / _AUDIENCE / _KEYS when set; otherwise the
+ * bridgeProd hook and the -prod- webhook key ids. The shared (dev) RIVER_BRIDGE_WEBHOOK_* values are
+ * never used for prod, so prod can never post to the dev Bridge or sign with a dev secret.
+ */
+function prodWebhookEnv(): Record<string, string | undefined> {
+  return {
+    RIVER_BRIDGE_WEBHOOK_URL: process.env.RIVER_BRIDGE_PROD_WEBHOOK_URL || BRIDGE_PROD_WEBHOOK_URL,
+    RIVER_BRIDGE_WEBHOOK_AUDIENCE: process.env.RIVER_BRIDGE_PROD_WEBHOOK_AUDIENCE,
+    RIVER_BRIDGE_WEBHOOK_KEYS: process.env.RIVER_BRIDGE_PROD_WEBHOOK_KEYS || PROD_WEBHOOK_KEY_IDS.join(","),
+  };
+}
+
+async function deliver(event: WebhookEvent, stage: BridgeStage = "dev"): Promise<void> {
+  const cfg = stage === "prod" ? loadWebhookSettings(prodWebhookEnv(), "prod") : loadWebhookSettings(process.env);
   if (!cfg.ok) {
     log("skipped", { reason: cfg.reason, eventId: event.id, eventType: event.type });
     return;
@@ -104,11 +121,12 @@ async function deliver(event: WebhookEvent): Promise<void> {
 
 const text = (v: unknown) => (typeof v === "string" && v ? v : null);
 
-export const riverBridgeBookingHook = onDocumentWritten({
-  document: "shops/{shopId}/bookings/{bookingId}",
-  database: DEV_DATABASE,
-  region: "asia-southeast1",
-}, async (event) => {
+function bookingHook(database: string, stage: BridgeStage) {
+  return onDocumentWritten({
+    document: "shops/{shopId}/bookings/{bookingId}",
+    database,
+    region: "asia-southeast1",
+  }, async (event) => {
   const after = event.data?.after;
   if (!after?.exists) return;
   const data = after.data();
@@ -123,22 +141,24 @@ export const riverBridgeBookingHook = onDocumentWritten({
     afterStatus: text(data?.status),
     occurredAt: event.time,
   });
-  if (built) await deliver(built);
-});
+  if (built) await deliver(built, stage);
+  });
+}
 
 /** After an owner converts a booking, progress lives on the order (ready → ready, claimed/delivered → completed). */
-export const riverBridgeOrderHook = onDocumentWritten({
-  document: "shops/{shopId}/orders/{orderId}",
-  database: DEV_DATABASE,
-  region: "asia-southeast1",
-}, async (event) => {
+function orderHook(database: string, stage: BridgeStage) {
+  return onDocumentWritten({
+    document: "shops/{shopId}/orders/{orderId}",
+    database,
+    region: "asia-southeast1",
+  }, async (event) => {
   const after = event.data?.after;
   if (!after?.exists) return;
   const data = after.data();
   if (!isRiverMobileSource(data?.source) || typeof data?.bookingId !== "string") return;
   const before = event.data?.before?.exists ? event.data.before.data() : undefined;
   if (before?.status === data.status) return;
-  const booking = await devDb().doc(`shops/${event.params.shopId}/bookings/${data.bookingId}`).get();
+  const booking = await stageDb(stage === "prod" ? PROD_DATABASE : DEV_DATABASE).doc(`shops/${event.params.shopId}/bookings/${data.bookingId}`).get();
   if (!isBridgeBooking(booking.data())) return;
   const built = bridgeStatusEvent({
     kind: "order",
@@ -149,5 +169,12 @@ export const riverBridgeOrderHook = onDocumentWritten({
     afterStatus: text(data.status),
     occurredAt: event.time,
   });
-  if (built) await deliver(built);
-});
+  if (built) await deliver(built, stage);
+  });
+}
+
+export const riverBridgeBookingHook = bookingHook(DEV_DATABASE, "dev");
+export const riverBridgeOrderHook = orderHook(DEV_DATABASE, "dev");
+/** Prod (laundrydb) → bridgeProd. */
+export const riverBridgeBookingHookProd = bookingHook(PROD_DATABASE, "prod");
+export const riverBridgeOrderHookProd = orderHook(PROD_DATABASE, "prod");

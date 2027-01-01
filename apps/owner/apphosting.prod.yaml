@@ -6,6 +6,24 @@ env:
   - variable: NEXT_PUBLIC_FIRESTORE_DATABASE
     value: laundrydb
     availability: [BUILD, RUNTIME]
+  # River Bridge (Partner API /api/v1) for PROD / bridgeProd. Names only, never secret values here.
+  # Audience = laundry-prod origin only. Tokens minted for laundry-dev (or origin + /api/v1) are rejected.
+  - variable: RIVER_BRIDGE_OIDC_AUDIENCE
+    value: "https://laundry-prod--mylaundryph.asia-southeast1.hosted.app"
+    availability: [RUNTIME]
+  # bridgeProd runs as the same rivermobile-ph default Compute Engine service account as dev bridge.
+  - variable: RIVER_BRIDGE_SERVICE_ACCOUNTS
+    value: "248617671827-compute@developer.gserviceaccount.com"
+    availability: [RUNTIME]
+  - variable: RIVER_BRIDGE_SCOPES
+    value: "shops:read,orders:read,orders:write"
+    availability: [RUNTIME]
+  # Request-direction key ids. Each maps to the mylaundryph Secret Manager secret of the same name
+  # (projects/mylaundryph/secrets/<key id>/versions/latest), read at runtime by the backend's service
+  # account. Until those secrets exist and the account can read them, /api/v1 answers 503 not_configured.
+  - variable: RIVER_BRIDGE_REQUEST_KEYS
+    value: "bridge-to-laundry-prod-v1,bridge-to-laundry-prod-v2"
+    availability: [RUNTIME]
   # AI Companion stays off in prod until approved.
   # Test phase: "1" gives every tier Pro features (plans/prices still shown). Pair with config/flags.allFeaturesUnlocked in the db.
   - variable: ALL_FEATURES_UNLOCKED
@@ -14,8 +32,3 @@ env:
   - variable: COMPANION_ENABLED
     value: "0"
     availability: [BUILD, RUNTIME]
-  # Partner API key(s) for River Mobile (X-River-Key). Secret value may hold several keys, comma-separated.
-  # Rotate: firebase apphosting:secrets:set river-api-key-prod --project mylaundryph, then redeploy.
-  - variable: RIVER_API_KEYS
-    secret: river-api-key-prod
-    availability: [RUNTIME]

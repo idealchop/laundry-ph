@@ -1,5 +1,5 @@
 /**
- * Laundry.ph side of the River Bridge (dev).
+ * Laundry.ph side of the River Bridge (dev and prod).
  *
  * The auth primitives (canonical string, signer, verifier, nonce/idempotency rules,
  * problem+json) are the River Bridge kit, vendored verbatim in `../kit` from
@@ -42,13 +42,27 @@ export const PROD_API_AUDIENCES = [
 /** River Bridge (rivermobile-ph, dev) caller. Exactly this account; nothing else. */
 export const BRIDGE_DEV_SERVICE_ACCOUNT = "248617671827-compute@developer.gserviceaccount.com";
 
+/** OIDC `aud` for laundry-prod: the origin only, like dev. */
+export const PROD_API_AUDIENCE = "https://laundry-prod--mylaundryph.asia-southeast1.hosted.app";
+
 /** Request-direction key ids (Bridge → Laundry). Two active versions for rotation. */
 export const REQUEST_KEY_IDS = ["bridge-to-laundry-dev-v1", "bridge-to-laundry-dev-v2"] as const;
 /** Webhook-direction key ids (Laundry → Bridge). Separate secrets from the request direction. */
 export const WEBHOOK_KEY_IDS = ["laundry-to-bridge-dev-v1", "laundry-to-bridge-dev-v2"] as const;
+/** Prod key ids (bridgeProd). Dev secrets are never accepted on prod, and prod secrets never on dev. */
+export const PROD_REQUEST_KEY_IDS = ["bridge-to-laundry-prod-v1", "bridge-to-laundry-prod-v2"] as const;
+export const PROD_WEBHOOK_KEY_IDS = ["laundry-to-bridge-prod-v1", "laundry-to-bridge-prod-v2"] as const;
 
 /** Bridge webhook receiver. Also the OIDC audience of the tokens Laundry mints for it. */
 export const BRIDGE_WEBHOOK_URL = "https://asia-southeast1-rivermobile-ph.cloudfunctions.net/bridge/hooks/laundry";
+/** Prod Bridge (bridgeProd) webhook receiver. */
+export const BRIDGE_PROD_WEBHOOK_URL = "https://asia-southeast1-rivermobile-ph.cloudfunctions.net/bridgeProd/hooks/laundry";
+
+export type BridgeStage = "dev" | "prod";
+/** laundry-prod sets NEXT_PUBLIC_APP_ENV=prod; every other backend (dev, local) is the dev stage. */
+export function bridgeStage(env: Record<string, string | undefined>): BridgeStage {
+  return env.NEXT_PUBLIC_APP_ENV === "prod" ? "prod" : "dev";
+}
 /**
  * The Bridge verifies webhooks over the path from `/hooks/` on (its `signaturePath()` trims the
  * Cloud Functions `/bridge` prefix). Signing `/bridge/hooks/laundry` would fail there.
@@ -172,17 +186,22 @@ export interface LaundryBridgeSettings {
 }
 
 /**
- * Dev/local only. Prod stays unconfigured (503) until a later approved rollout, and a prod
- * audience is never accepted. Values are names only; secret values come from Secret Manager.
+ * Per stage. Dev/local accept only the laundry-dev origin audience and the -dev- request keys;
+ * prod accepts only the laundry-prod origin audience and the -prod- request keys. A token or key
+ * from the other stage is never accepted. Values are names only; secret values come from Secret Manager.
  */
 export function loadLaundryBridgeSettings(env: Record<string, string | undefined>): { ok: true; settings: LaundryBridgeSettings } | { ok: false; reason: string } {
-  if (env.NEXT_PUBLIC_APP_ENV === "prod") return { ok: false, reason: "prod_disabled" };
-  const audience = (env.RIVER_BRIDGE_OIDC_AUDIENCE ?? DEV_API_AUDIENCE).trim();
-  if (audience !== DEV_API_AUDIENCE || isProdAudience(audience)) return { ok: false, reason: "audience" };
+  const stage = bridgeStage(env);
+  const expectedAudience = stage === "prod" ? PROD_API_AUDIENCE : DEV_API_AUDIENCE;
+  const audience = (env.RIVER_BRIDGE_OIDC_AUDIENCE ?? expectedAudience).trim();
+  if (audience !== expectedAudience) return { ok: false, reason: "audience" };
+  if (stage === "dev" && isProdAudience(audience)) return { ok: false, reason: "audience" };
   const accounts = (env.RIVER_BRIDGE_SERVICE_ACCOUNTS ?? "").split(",").map((email) => email.trim().toLowerCase()).filter(Boolean);
   if (accounts.length === 0) return { ok: false, reason: "accounts" };
   const keys = parseKeyBindings(env.RIVER_BRIDGE_REQUEST_KEYS);
   if (!keys || keys.length === 0) return { ok: false, reason: "keys" };
+  const allowedKeys: readonly string[] = stage === "prod" ? PROD_REQUEST_KEY_IDS : REQUEST_KEY_IDS;
+  if (keys.some((key) => !allowedKeys.includes(key.keyId))) return { ok: false, reason: "keys" };
   const scopes = (env.RIVER_BRIDGE_SCOPES ?? BRIDGE_SCOPES.join(",")).split(",").map((scope) => scope.trim()).filter(Boolean);
   const requireHttps = env.NEXT_PUBLIC_APP_ENV !== "local";
   return { ok: true, settings: { audience, accounts, scopes, keys, requireHttps } };
@@ -429,16 +448,20 @@ export function signWebhook(opts: {
   return { url: opts.url, body, headers: signed.headers };
 }
 
-/** Webhook config (names only). Hardcoded to the dev Bridge hook; anything else is refused. */
-export function loadWebhookSettings(env: Record<string, string | undefined>): { ok: true; url: string; audience: string; keys: KeyBinding[] } | { ok: false; reason: string } {
+/**
+ * Webhook config (names only). The dev stage accepts only the dev Bridge hook and the -dev- webhook
+ * keys; the prod stage only the bridgeProd hook and the -prod- webhook keys. Anything else is refused.
+ */
+export function loadWebhookSettings(env: Record<string, string | undefined>, stage: BridgeStage = "dev"): { ok: true; url: string; audience: string; keys: KeyBinding[] } | { ok: false; reason: string } {
   const url = (env.RIVER_BRIDGE_WEBHOOK_URL ?? "").trim();
   if (!url) return { ok: false, reason: "not_configured" };
-  if (url !== BRIDGE_WEBHOOK_URL) return { ok: false, reason: "url" };
+  if (url !== (stage === "prod" ? BRIDGE_PROD_WEBHOOK_URL : BRIDGE_WEBHOOK_URL)) return { ok: false, reason: "url" };
   const audience = (env.RIVER_BRIDGE_WEBHOOK_AUDIENCE ?? url).trim();
   if (audience !== url) return { ok: false, reason: "audience" };
   const keys = parseKeyBindings(env.RIVER_BRIDGE_WEBHOOK_KEYS);
   if (!keys || keys.length === 0) return { ok: false, reason: "keys" };
-  if (keys.some((key) => !(WEBHOOK_KEY_IDS as readonly string[]).includes(key.keyId))) return { ok: false, reason: "keys" };
+  const allowed: readonly string[] = stage === "prod" ? PROD_WEBHOOK_KEY_IDS : WEBHOOK_KEY_IDS;
+  if (keys.some((key) => !allowed.includes(key.keyId))) return { ok: false, reason: "keys" };
   return { ok: true, url, audience, keys };
 }
 

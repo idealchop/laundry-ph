@@ -49,7 +49,7 @@ firebase deploy --only apphosting:laundry-prod --project mylaundryph --force
 | `RIVER_BRIDGE_SERVICE_ACCOUNTS` | dev yaml | `248617671827-compute@developer.gserviceaccount.com` (River Bridge dev) |
 | `RIVER_BRIDGE_REQUEST_KEYS` | dev yaml | `bridge-to-laundry-dev-v1,bridge-to-laundry-dev-v2` → mylaundryph secrets of the same name (values never in git) |
 | `RIVER_BRIDGE_SCOPES` | dev yaml | `shops:read,orders:read,orders:write` |
-| `RIVER_API_KEYS` | prod yaml only (secret `river-api-key-prod`) | Old prod Partner key. Unused by this code: prod answers `503` until a prod Bridge rollout is approved. |
+| `RIVER_BRIDGE_*` (prod) | prod yaml | Prod Bridge (bridgeProd): laundry-prod origin audience, `bridge-to-laundry-prod-v1,-v2` request keys in mylaundryph Secret Manager. |
 | `PUBLIC_BASE_URL` | optional | Base for ticket links in API responses |
 | `PAYMONGO_SECRET_KEY`, `PAYMONGO_WEBHOOK_SECRET` | secret (not set yet) | Billing; demo upgrade path without them |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | optional | Places autocomplete |

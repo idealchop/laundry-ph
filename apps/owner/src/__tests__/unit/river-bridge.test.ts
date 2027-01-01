@@ -5,10 +5,14 @@
 import { describe, expect, it } from "vitest";
 import {
   BRIDGE_DEV_SERVICE_ACCOUNT,
+  BRIDGE_PROD_WEBHOOK_URL,
   BRIDGE_WEBHOOK_URL,
   DEV_API_AUDIENCE,
   MemoryNonceStore,
+  PROD_API_AUDIENCE,
   PROD_API_AUDIENCES,
+  PROD_REQUEST_KEY_IDS,
+  PROD_WEBHOOK_KEY_IDS,
   REQUEST_KEY_IDS,
   WEBHOOK_KEY_IDS,
   bridgeStatusEvent,
@@ -60,8 +64,21 @@ describe("settings", () => {
       { keyId: "bridge-to-laundry-dev-v2", resource: "projects/mylaundryph/secrets/bridge-to-laundry-dev-v2/versions/latest" },
     ]);
   });
-  it("refuses prod, origin+/api/v1, and prod audiences", () => {
-    expect(loadLaundryBridgeSettings({ ...env, NEXT_PUBLIC_APP_ENV: "prod" }).ok).toBe(false);
+  it("prod accepts only the laundry-prod origin audience and the -prod- request keys", () => {
+    const prod = { ...env, NEXT_PUBLIC_APP_ENV: "prod", RIVER_BRIDGE_REQUEST_KEYS: PROD_REQUEST_KEY_IDS.join(",") };
+    const loaded = loadLaundryBridgeSettings(prod);
+    expect(loaded.ok).toBe(true);
+    if (loaded.ok) {
+      expect(loaded.settings.audience).toBe(PROD_API_AUDIENCE);
+      expect(loaded.settings.keys.map((k) => k.keyId)).toEqual(["bridge-to-laundry-prod-v1", "bridge-to-laundry-prod-v2"]);
+    }
+    // Dev audience or dev keys on prod, and prod audience or prod keys on dev, are refused.
+    expect(loadLaundryBridgeSettings({ ...prod, RIVER_BRIDGE_OIDC_AUDIENCE: DEV_API_AUDIENCE }).ok).toBe(false);
+    expect(loadLaundryBridgeSettings({ ...prod, RIVER_BRIDGE_REQUEST_KEYS: REQUEST_KEY_IDS.join(",") }).ok).toBe(false);
+    expect(loadLaundryBridgeSettings({ ...prod, RIVER_BRIDGE_OIDC_AUDIENCE: PROD_API_AUDIENCE + "/api/v1" }).ok).toBe(false);
+    expect(loadLaundryBridgeSettings({ ...env, RIVER_BRIDGE_REQUEST_KEYS: PROD_REQUEST_KEY_IDS.join(",") }).ok).toBe(false);
+  });
+  it("refuses origin+/api/v1 and prod audiences on dev", () => {
     expect(loadLaundryBridgeSettings({ ...env, RIVER_BRIDGE_OIDC_AUDIENCE: `${DEV_API_AUDIENCE}/api/v1` }).ok).toBe(false);
     for (const aud of PROD_API_AUDIENCES) expect(loadLaundryBridgeSettings({ ...env, RIVER_BRIDGE_OIDC_AUDIENCE: aud }).ok).toBe(false);
     expect(loadLaundryBridgeSettings({ ...env, RIVER_BRIDGE_SERVICE_ACCOUNTS: "" }).ok).toBe(false);
@@ -74,6 +91,12 @@ describe("settings", () => {
     expect(loadWebhookSettings({ RIVER_BRIDGE_WEBHOOK_URL: "https://evil.example/hooks/laundry", RIVER_BRIDGE_WEBHOOK_KEYS: WEBHOOK_KEY_IDS[0] }).ok).toBe(false);
     // A request-direction key can never sign a webhook.
     expect(loadWebhookSettings({ RIVER_BRIDGE_WEBHOOK_URL: BRIDGE_WEBHOOK_URL, RIVER_BRIDGE_WEBHOOK_KEYS: REQUEST_KEY_IDS[0] }).ok).toBe(false);
+  });
+  it("prod webhooks accept only the bridgeProd hook and the -prod- webhook keys", () => {
+    expect(loadWebhookSettings({ RIVER_BRIDGE_WEBHOOK_URL: BRIDGE_PROD_WEBHOOK_URL, RIVER_BRIDGE_WEBHOOK_KEYS: PROD_WEBHOOK_KEY_IDS.join(",") }, "prod").ok).toBe(true);
+    expect(loadWebhookSettings({ RIVER_BRIDGE_WEBHOOK_URL: BRIDGE_WEBHOOK_URL, RIVER_BRIDGE_WEBHOOK_KEYS: PROD_WEBHOOK_KEY_IDS.join(",") }, "prod").ok).toBe(false);
+    expect(loadWebhookSettings({ RIVER_BRIDGE_WEBHOOK_URL: BRIDGE_PROD_WEBHOOK_URL, RIVER_BRIDGE_WEBHOOK_KEYS: WEBHOOK_KEY_IDS.join(",") }, "prod").ok).toBe(false);
+    expect(loadWebhookSettings({ RIVER_BRIDGE_WEBHOOK_URL: BRIDGE_PROD_WEBHOOK_URL, RIVER_BRIDGE_WEBHOOK_KEYS: PROD_WEBHOOK_KEY_IDS.join(",") }).ok).toBe(false);
   });
 });
 

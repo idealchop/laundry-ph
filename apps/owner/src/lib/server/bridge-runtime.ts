@@ -8,6 +8,7 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { GoogleAuth } from "google-auth-library";
 import {
   DEV_API_AUDIENCE,
+  PROD_API_AUDIENCE,
   NONCE_TTL_MS,
   isProdAudience,
   loadLaundryBridgeSettings,
@@ -59,10 +60,14 @@ async function loadSecrets(keys: readonly KeyBinding[]): Promise<ActiveSecret[]>
   return out;
 }
 
-/** Kit OIDC verifier, plus a hard refusal of any non-dev or prod audience. */
+/**
+ * Kit OIDC verifier, plus a hard refusal of any audience other than the laundry-dev or laundry-prod
+ * origin. Which of the two this backend accepts is fixed by loadLaundryBridgeSettings (stage).
+ */
 function laundryOidc(base: OidcVerifier): OidcVerifier {
   return {
     async verify(idToken, audience) {
+      if (audience === PROD_API_AUDIENCE) return base.verify(idToken, audience);
       if (audience !== DEV_API_AUDIENCE || isProdAudience(audience)) throw new Error("oidc");
       return base.verify(idToken, audience);
     },

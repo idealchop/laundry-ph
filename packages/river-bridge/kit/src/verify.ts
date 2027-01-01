@@ -119,7 +119,7 @@ export async function verifyRequest(input: VerifyInput, options: VerifyOptions):
   if (!match) {
     return finish({ ok: false, status: 401, code: 'unauthorized', reason: 'missing_token' });
   }
-  const token = match[1];
+  const token = match[1] ?? "";
 
   if (looksLikeJwt(token)) {
     try {
