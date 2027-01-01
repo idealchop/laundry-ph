@@ -138,6 +138,8 @@ export async function listShopsNearby(opts: { lat: number; lng: number; radiusKm
   const rows: { id: string; lat: number; lng: number; snap: DocumentSnapshot }[] = [];
   for (const doc of snap.docs) {
     if (doc.data()?.sample === true && !showSamples()) continue;
+    // River Partner is ON unless the owner explicitly turned it off (listedOnRiver: false).
+    if (doc.data()?.listedOnRiver === false) continue;
     const loc = doc.data()?.location as { lat?: unknown; lng?: unknown } | undefined;
     const lat = typeof loc?.lat === "number" ? loc.lat : Number.NaN;
     const lng = typeof loc?.lng === "number" ? loc.lng : Number.NaN;
@@ -282,6 +284,7 @@ export async function createBooking(shopId: string, input: BookingInput, meta: C
     const existing = snaps[2];
     const idemSnap = snaps[3];
     if (!shopSnap?.exists || (shopSnap.data()?.sample === true && !showSamples())) throw new BookingError("not_found", "Shop not found.");
+    if (shopSnap.data()?.listedOnRiver === false) throw new BookingError("not_found", "Shop not found.");
     if (meta.idempotency && existing?.exists) {
       const prev = existing.data()?.idempotencyBodySha256;
       if (typeof prev === "string" && prev !== meta.idempotency.bodySha256) throw new BookingError("idempotency_conflict", IDEMPOTENCY_CONFLICT);
