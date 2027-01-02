@@ -130,7 +130,7 @@ function readWalletLocal(shopId: string): StoredWallet {
     if (!raw) return EMPTY_WALLET;
     const p = JSON.parse(raw) as Partial<StoredWallet>;
     return {
-      balanceCentavos: typeof p.balanceCentavos === "number" ? Math.max(0, Math.round(p.balanceCentavos)) : 0,
+      balanceCentavos: typeof p.balanceCentavos === "number" && Number.isFinite(p.balanceCentavos) ? Math.round(p.balanceCentavos) : 0,
       transactions: Array.isArray(p.transactions) ? p.transactions : [],
     };
   } catch {
