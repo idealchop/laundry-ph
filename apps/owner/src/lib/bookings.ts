@@ -164,8 +164,11 @@ export function validateBookingInput(body: unknown, now = Date.now()): { ok: tru
 
   const name = clean(str(c.name));
   if (name.length < L.nameMin || name.length > L.nameMax) errors["customer.name"] = `Required, ${L.nameMin}–${L.nameMax} characters.`;
-  const phone = normalizePhMobile(c.phone);
-  if (!phone) errors["customer.phone"] = "Required: a Philippine mobile number, e.g. +639171234567 or 09171234567.";
+  // River Mobile allows signed-in customers without a phone, including migrated accounts.
+  const noPhone = c.phone === undefined || c.phone === null ||
+    (typeof c.phone === "string" && c.phone.trim() === "");
+  const phone = noPhone ? "" : normalizePhMobile(c.phone);
+  if (!noPhone && !phone) errors["customer.phone"] = "Enter a Philippine mobile number, e.g. +639171234567 or 09171234567.";
 
   const serviceId = str(b.serviceId);
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(serviceId)) errors.serviceId = "Required: a service id from GET /api/v1/shops/{id}.";
@@ -217,7 +220,7 @@ export function validateBookingInput(body: unknown, now = Date.now()): { ok: tru
   return {
     ok: true,
     value: {
-      customer: { name, phone: phone! },
+      customer: { name, phone: phone ?? "" },
       serviceId,
       type: type as BookingType,
       fulfillment: fulfillment as Fulfillment,
